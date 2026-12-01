@@ -20,14 +20,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install flake8
-        run: pip install flake8
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
 
       - name: Lint with flake8
-        run: flake8 cocoyico.py
+        run: flake8 cocoyico.py tags_store.py tests/
 
-      - name: Check syntax with compileall
-        run: python -m compileall cocoyico.py
-
-      - name: Verify tags.json loads correctly at startup
-        run: python tests/test_config.py
+      - name: Tests
+        run: pytest -q
