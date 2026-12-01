@@ -51,6 +51,10 @@ async def ask(ctx, prompt: str):
     if answer.content.strip().lower() == "annuler":
         await ctx.send("Opération annulée.")
         return None
+    if answer.content.startswith(bot.command_prefix):
+        # The answer is also run as a command; storing it as content is never intended.
+        await ctx.send("❌ La réponse ressemble à une commande, opération annulée.")
+        return None
     return answer.content
 
 
@@ -76,7 +80,11 @@ async def on_command_error(ctx, error):
         await ctx.send(f"❌ Argument manquant : `{error.param.name}`. Voir `;help`.")
     elif isinstance(error, commands.NoPrivateMessage):
         await ctx.send("❌ Cette commande s'utilise sur un serveur.")
-    elif isinstance(error, (commands.CommandNotFound, commands.NotOwner)):
+    elif isinstance(error, commands.UserInputError):
+        await ctx.send("❌ Arguments invalides (guillemet non fermé ?). Voir `;help`.")
+    elif isinstance(error, commands.NotOwner):
+        await ctx.send("❌ Commande réservée au propriétaire du bot.")
+    elif isinstance(error, commands.CommandNotFound):
         return
     else:
         print(f"Erreur dans ;{ctx.command}: {error!r}", file=sys.stderr)
@@ -118,6 +126,9 @@ async def tagedit(ctx, *, title: str):
     content = await ask(ctx, f"Nouveau contenu du tag « {title} » :")
     if content is None:
         return
+    # The tag or the user's rights may have changed during the wait.
+    if not await ensure_can_modify(ctx, title):
+        return
     try:
         store.edit(ctx.guild.id, title, content, ctx.author.id)
     except TagError as exc:
@@ -131,7 +142,7 @@ async def tagrename(ctx, old_title: str, *, new_title: str):
     if not await ensure_can_modify(ctx, old_title):
         return
     try:
-        store.rename(ctx.guild.id, old_title, new_title)
+        store.rename(ctx.guild.id, old_title, new_title, ctx.author.id)
     except TagError as exc:
         return await ctx.send(f"❌ {exc}")
     await ctx.send(f"✅ Tag « {old_title} » renommé en « {new_title} ».")
@@ -143,6 +154,8 @@ async def tag(ctx, *, title: str):
     row = store.get(ctx.guild.id, title)
     if row is None:
         return await ctx.send(f"❌ Aucun tag « {title} ». Voir `;taglist`.")
+    if not row["content"].strip():
+        return await ctx.send(f"❌ Le tag « {title} » est vide.")
     await ctx.send(row["content"])
 
 
@@ -199,7 +212,11 @@ def load_token() -> str:
 
 
 def main():
-    imported = store.import_legacy_json(LEGACY_JSON)
+    try:
+        imported = store.import_legacy_json(LEGACY_JSON)
+    except TagError as exc:
+        print(f"ATTENTION : {exc} — le fichier est laissé en place.", file=sys.stderr)
+        imported = 0
     if imported:
         print(f"{imported} tag(s) importé(s) depuis tags.json (communs à tous les serveurs).")
     bot.run(load_token())

@@ -68,9 +68,66 @@ def test_import_json_herite(tmp_path, store):
     store.edit(G1, "ancien", "version locale", ALICE)
     assert store.get(G1, "ancien")["content"] == "version locale"
     assert store.get(G2, "ancien")["content"] == "contenu historique"
-    with pytest.raises(TagError):
-        store.remove(G2, "ancien")
     assert store.import_legacy_json(str(legacy)) == 0
+
+
+def test_import_ignore_contenus_vides_et_compte_les_insertions(tmp_path, store):
+    legacy = tmp_path / "tags.json"
+    legacy.write_text(json.dumps({"A": "x", "a": "doublon", "vide": "   "}), encoding="utf-8")
+    assert store.import_legacy_json(str(legacy)) == 1
+    assert store.get(G1, "vide") is None
+
+
+def test_import_json_corrompu_signale_et_garde_le_fichier(tmp_path, store):
+    legacy = tmp_path / "tags.json"
+    legacy.write_text("{pas du json", encoding="utf-8")
+    with pytest.raises(TagError):
+        store.import_legacy_json(str(legacy))
+    assert legacy.exists()
+
+
+def _legacy_store(tmp_path, store):
+    legacy = tmp_path / "tags.json"
+    legacy.write_text(json.dumps({"ancien": "contenu historique"}), encoding="utf-8")
+    store.import_legacy_json(str(legacy))
+    return store
+
+
+def test_supprimer_un_tag_herite_le_masque_sur_ce_serveur(tmp_path, store):
+    _legacy_store(tmp_path, store)
+    store.remove(G1, "ancien")
+    assert store.get(G1, "ancien") is None
+    assert "ancien" not in store.list_titles(G1)
+    assert store.get(G2, "ancien")["content"] == "contenu historique"
+    with pytest.raises(TagError):
+        store.remove(G1, "ancien")
+    # re-creating it locally works
+    store.add(G1, "ancien", "nouveau", ALICE)
+    assert store.get(G1, "ancien")["content"] == "nouveau"
+
+
+def test_supprimer_une_surcharge_ne_fait_pas_revenir_l_herite(tmp_path, store):
+    _legacy_store(tmp_path, store)
+    store.edit(G1, "ancien", "version locale", ALICE)
+    store.remove(G1, "ancien")
+    assert store.get(G1, "ancien") is None
+
+
+def test_renommer_un_tag_herite(tmp_path, store):
+    _legacy_store(tmp_path, store)
+    store.rename(G1, "ancien", "nouveau", ALICE)
+    assert store.get(G1, "ancien") is None
+    assert store.get(G1, "nouveau")["content"] == "contenu historique"
+    assert store.get(G2, "ancien") is not None
+    assert store.list_titles(G1) == ["nouveau"]
+
+
+def test_renommer_vers_un_titre_masque(tmp_path, store):
+    _legacy_store(tmp_path, store)
+    store.add(G1, "autre", "x", ALICE)
+    store.remove(G1, "ancien")
+    store.rename(G1, "autre", "ancien")
+    assert store.get(G1, "ancien")["content"] == "x"
 
 
 def test_paginate():
