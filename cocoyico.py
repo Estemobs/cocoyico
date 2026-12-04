@@ -1,193 +1,226 @@
+"""Cocoyico — bot Discord de notes (« tags ») par serveur."""
 import asyncio
-import discord
-import os
 import json
-import threading
+import os
+import sys
+
+import discord
 from discord.ext import commands
 
-# Import all intents from Discord API
-intents = discord.Intents.all()
+from tags_store import TagError, TagStore, paginate
 
-# Create a bot with command prefix ";" and all imported intents
-bot = commands.Bot(command_prefix=";", intents=intents)
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+DB_PATH = os.environ.get("COCOYICO_DB", os.path.join(BASE_DIR, "tags.sqlite3"))
+LEGACY_JSON = os.path.join(BASE_DIR, "tags.json")
+SECRETS_PATH = os.path.join(BASE_DIR, "secrets.json")
+THUMBNAIL = "https://i.imgur.com/zV874EI.png"
+ANSWER_TIMEOUT = 120
+
+# Seul l'intent « contenu des messages » est nécessaire (commandes préfixées
+# et saisie du contenu d'un tag) : pas d'intents privilégiés superflus.
+intents = discord.Intents.default()
+intents.message_content = True
+
+bot = commands.Bot(
+    command_prefix=";",
+    intents=intents,
+    help_command=None,
+    # Un tag ne doit jamais pouvoir notifier @everyone, un rôle ou un membre.
+    allowed_mentions=discord.AllowedMentions.none(),
+)
+store = TagStore(DB_PATH)
 
 
-# Get the absolute path of tags.json
-tags_path = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'tags.json')
+def is_moderator(member) -> bool:
+    perms = getattr(member, "guild_permissions", None)
+    return bool(perms and (perms.manage_messages or perms.administrator))
 
-# Lock for file operations (read/write)
-tags_lock = threading.Lock()
 
-# Load the tags from the JSON file, creating it on first run
-def load_tags():
-    """Load tags from file, creating an empty file on first run."""
-    if not os.path.exists(tags_path):
-        try:
-            with open(tags_path, 'w', encoding='utf-8') as f:
-                json.dump({}, f)
-        except OSError:
-            pass
-        return {}
-    try:
-        with open(tags_path, 'r') as f:
-            data = json.load(f)
-            if isinstance(data, dict):
-                return data
-            else:
-                return {}
-    except (json.JSONDecodeError, OSError):
-        # If file is corrupted or unreadable, start with empty dict
-        return {}
+async def ask(ctx, prompt: str):
+    """Demande une saisie à l'auteur de la commande, ou None si délai dépassé."""
+    await ctx.send(f"{prompt} *(tapez `annuler` pour abandonner, {ANSWER_TIMEOUT} s)*")
 
-# Initialize tags
-tags = load_tags()
-
-@bot.event
-async def on_ready():
-    print("bot ready")
-    # Changes the bot's playing status to ";help"
-    await bot.change_presence(activity=discord.Game(name=";help"))
-
-# Command to add a new tag
-@bot.command()
-async def addtag(ctx, title: str):
-    global tags
-    response = "Enter the content for the tag: "
-    await ctx.send(response)
-
-    # Check function that returns true if the bot receives a message from the same author and channel as the command
     def check(m):
         return m.author == ctx.author and m.channel == ctx.channel
 
-    # Waits for a message to receive the content of the tag (with timeout)
     try:
-        content = await bot.wait_for('message', check=check, timeout=60)
+        answer = await bot.wait_for("message", check=check, timeout=ANSWER_TIMEOUT)
     except asyncio.TimeoutError:
-        await ctx.send("You took too long to respond. Tag creation cancelled.")
+        await ctx.send("⏱️ Délai dépassé, opération annulée.")
+        return None
+    if answer.content.strip().lower() == "annuler":
+        await ctx.send("Opération annulée.")
+        return None
+    if answer.content.startswith(bot.command_prefix):
+        # The answer is also run as a command; storing it as content is never intended.
+        await ctx.send("❌ La réponse ressemble à une commande, opération annulée.")
+        return None
+    return answer.content
+
+
+async def ensure_can_modify(ctx, title: str) -> bool:
+    if store.get(ctx.guild.id, title) is None:
+        await ctx.send(f"❌ Aucun tag « {title} ».")
+        return False
+    if not store.can_modify(ctx.guild.id, title, ctx.author.id, is_moderator(ctx.author)):
+        await ctx.send("❌ Seul l'auteur du tag ou un modérateur (permission *Gérer les messages*) peut le modifier.")
+        return False
+    return True
+
+
+@bot.event
+async def on_ready():
+    print(f"Connecté en tant que {bot.user} — {len(bot.guilds)} serveur(s)")
+    await bot.change_presence(activity=discord.Game(name=";help"))
+
+
+@bot.event
+async def on_command_error(ctx, error):
+    if isinstance(error, commands.MissingRequiredArgument):
+        await ctx.send(f"❌ Argument manquant : `{error.param.name}`. Voir `;help`.")
+    elif isinstance(error, commands.NoPrivateMessage):
+        await ctx.send("❌ Cette commande s'utilise sur un serveur.")
+    elif isinstance(error, commands.UserInputError):
+        await ctx.send("❌ Arguments invalides (guillemet non fermé ?). Voir `;help`.")
+    elif isinstance(error, commands.NotOwner):
+        await ctx.send("❌ Commande réservée au propriétaire du bot.")
+    elif isinstance(error, commands.CommandNotFound):
         return
-
-    # Adds the title and content to the tags dictionary
-    tags[title] = content.content
-    await ctx.send('Tag created.')
-    # Write the tags to the JSON file
-    with tags_lock:
-        with open(tags_path, 'w') as f:
-            json.dump(tags, f)
-
-# Command to remove a tag
-@bot.command()
-async def removetag(ctx, title: str):
-    global tags
-    if title in tags:
-        #if the tag exists
-        del tags[title] #remove the tag from the tags dictionary
-        with tags_lock:
-            with open(tags_path, 'w') as f:
-                json.dump(tags, f) #write the tags to the JSON file without the deleted tag
-        await ctx.send("Tag removed.") #confirm that the tag has been removed
     else:
-        await ctx.send("Tag not found.") #if the tag does not exist, return an error message
+        print(f"Erreur dans ;{ctx.command}: {error!r}", file=sys.stderr)
+        await ctx.send("❌ Une erreur inattendue est survenue.")
 
-# Command to edit a tag
-@bot.command()
-async def tagedit(ctx, title: str):
-    global tags
-    if title in tags:
-        response = "Enter the new content for the tag: "
-        await ctx.send(response)
-
-        def check(m):
-            return m.author == ctx.author and m.channel == ctx.channel
-
-        try:
-            content = await bot.wait_for('message', check=check, timeout=60)
-        except asyncio.TimeoutError:
-            await ctx.send("You timed out. Tag edit cancelled.")
-            return
-
-        tags[title] = content.content
-        with tags_lock:
-            with open(tags_path, 'w') as f:
-                json.dump(tags, f) #write the tags to the JSON file with the edited tag
-        await ctx.send("Tag edited.")
-    else:
-        await ctx.send("Tag not found.")
-
-# Command to rename a tag
-@bot.command()
-async def tagrename(ctx, old_title: str, new_title: str):
-    global tags
-    if old_title in tags:  # check if tag "old_title" exists
-        tags[new_title] = tags[old_title]   # rename tag "old_title" to "new_title"
-        del tags[old_title]    # delete the original tag "old_title"
-        with tags_lock:
-            with open(tags_path, 'w') as f:    # overwrite the tags.json file with the renamed tag
-                json.dump(tags, f)
-        await ctx.send("Tag renamed.")  # package the operation and send a message that the tag has been renamed
-    else:
-        await ctx.send("Tag not found.")  # if the original tag "old_title" is not found, send an error message
-
-# Command to display content of a tag given title
-@bot.command()
-async def tag(ctx, title: str):
-    with tags_lock:
-        tags = load_tags()
-    if title in tags:
-        await ctx.send(tags[title])
-    else:
-        await ctx.send(f"No tag found with the title '{title}'")
 
 @bot.command()
+@commands.guild_only()
+async def addtag(ctx, *, title: str):
+    if store.get(ctx.guild.id, title) is not None:
+        return await ctx.send(f"❌ Le tag « {title} » existe déjà.")
+    content = await ask(ctx, f"Contenu du tag « {title} » :")
+    if content is None:
+        return
+    try:
+        store.add(ctx.guild.id, title, content, ctx.author.id)
+    except TagError as exc:
+        return await ctx.send(f"❌ {exc}")
+    await ctx.send(f"✅ Tag « {title} » créé.")
+
+
+@bot.command()
+@commands.guild_only()
+async def removetag(ctx, *, title: str):
+    if not await ensure_can_modify(ctx, title):
+        return
+    try:
+        store.remove(ctx.guild.id, title)
+    except TagError as exc:
+        return await ctx.send(f"❌ {exc}")
+    await ctx.send(f"🗑️ Tag « {title} » supprimé.")
+
+
+@bot.command()
+@commands.guild_only()
+async def tagedit(ctx, *, title: str):
+    if not await ensure_can_modify(ctx, title):
+        return
+    content = await ask(ctx, f"Nouveau contenu du tag « {title} » :")
+    if content is None:
+        return
+    # The tag or the user's rights may have changed during the wait.
+    if not await ensure_can_modify(ctx, title):
+        return
+    try:
+        store.edit(ctx.guild.id, title, content, ctx.author.id)
+    except TagError as exc:
+        return await ctx.send(f"❌ {exc}")
+    await ctx.send(f"✅ Tag « {title} » modifié.")
+
+
+@bot.command()
+@commands.guild_only()
+async def tagrename(ctx, old_title: str, *, new_title: str):
+    if not await ensure_can_modify(ctx, old_title):
+        return
+    try:
+        store.rename(ctx.guild.id, old_title, new_title, ctx.author.id)
+    except TagError as exc:
+        return await ctx.send(f"❌ {exc}")
+    await ctx.send(f"✅ Tag « {old_title} » renommé en « {new_title} ».")
+
+
+@bot.command()
+@commands.guild_only()
+async def tag(ctx, *, title: str):
+    row = store.get(ctx.guild.id, title)
+    if row is None:
+        return await ctx.send(f"❌ Aucun tag « {title} ». Voir `;taglist`.")
+    if not row["content"].strip():
+        return await ctx.send(f"❌ Le tag « {title} » est vide.")
+    await ctx.send(row["content"])
+
+
+@bot.command()
+@commands.guild_only()
 async def taglist(ctx):
-    with tags_lock:
-        tags = load_tags()
-        if tags is None:
-            tags = {}
-
-    tag_names = list(tags.keys())
-    if not tag_names:
-        await ctx.send("No tags available.")
-        return
-    description = "\n".join(tag_names)
-    embed = discord.Embed(title="Tag List", description=description, color=discord.Color.green())
-    embed.set_thumbnail(url="https://i.imgur.com/zV874EI.png")
-    await ctx.send(embed=embed)
+    titles = store.list_titles(ctx.guild.id)
+    if not titles:
+        return await ctx.send("Aucun tag sur ce serveur. Créez-en un avec `;addtag <titre>`.")
+    pages = paginate([f"• {t}" for t in titles])
+    for number, page in enumerate(pages, start=1):
+        title = f"Tags ({len(titles)})" + (f" — page {number}/{len(pages)}" if len(pages) > 1 else "")
+        embed = discord.Embed(title=title, description=page, color=discord.Color.green())
+        embed.set_thumbnail(url=THUMBNAIL)
+        await ctx.send(embed=embed)
 
 
 @bot.command()
+@commands.is_owner()
 async def server_list(ctx):
-    guilds = bot.guilds
-    if not guilds:
-        await ctx.send("The bot is not in any server.")
-        return
-    names = "\n".join(guild.name for guild in guilds)
-    embed = discord.Embed(title="Servers", description=names, color=discord.Color.blue())
+    """Réservée au propriétaire du bot : la liste des serveurs n'a pas à être publique."""
+    names = [f"• {g.name} ({g.member_count} membres)" for g in bot.guilds]
+    if not names:
+        return await ctx.send("Le bot n'est sur aucun serveur.")
+    for page in paginate(names):
+        await ctx.send(embed=discord.Embed(title="Serveurs", description=page, color=discord.Color.blue()))
+
+
+@bot.command(name="help")
+async def help_command(ctx):
+    embed = discord.Embed(title="Commandes", color=discord.Color.green())
+    embed.set_thumbnail(url=THUMBNAIL)
+    for name, value in [
+        ("tag <titre>", "Affiche le contenu d'un tag."),
+        ("taglist", "Liste les tags du serveur."),
+        ("addtag <titre>", "Crée un tag (le bot demande ensuite le contenu)."),
+        ("tagedit <titre>", "Modifie le contenu d'un tag (auteur ou modérateur)."),
+        ("tagrename <ancien> <nouveau>", "Renomme un tag (auteur ou modérateur)."),
+        ("removetag <titre>", "Supprime un tag (auteur ou modérateur)."),
+    ]:
+        embed.add_field(name=f";{name}", value=value, inline=False)
     await ctx.send(embed=embed)
 
-# Remove the built-in help command
-bot.remove_command("help")
-# Custom help command to display all available commands and their descriptions
-@bot.command(pass_context=True)
-async def help(ctx):
-    embed = discord.Embed(title="Commands", color=discord.Color.green())
-    embed.set_thumbnail(url="https://i.imgur.com/zV874EI.png")
-    embed.add_field(name="addtag", value="Ajouter un nouvel tag avec le titre et le contenu donné.", inline=False)
-    embed.add_field(name="removetag", value="Supprime un tag existant en utilisant son titre.",inline=False)
-    embed.add_field(name="tagedit", value="Modifie le contenu d'un tag existant en utilisant son titre", inline=False)
-    embed.add_field(name="tagrename", value="Modifie le nom du tag", inline=False)
-    embed.add_field(name="tag", value="Affiche le contenu d'un tag avec un titre donné.", inline=False)
-    embed.add_field(name="taglist", value="Affiche tous les tags dans une liste organisée.", inline=False)
-    embed.add_field(name="server_list", value="Voir la liste des serveurs sur lequel est le bot", inline=False)
-    await ctx.send(embed=embed)
 
-# Load secrets
-secrets_path = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'secrets.json')
-try:
-    with open(secrets_path, "r") as file:
-        secrets = json.load(file)
-    cocoyico_token = secrets["cocoyico_token"]
-except (FileNotFoundError, KeyError, json.JSONDecodeError) as e:
-    print(f"Error loading secrets: {e}")
-    exit(1)
+def load_token() -> str:
+    token = os.environ.get("COCOYICO_TOKEN")
+    if token:
+        return token
+    try:
+        with open(SECRETS_PATH, encoding="utf-8") as handle:
+            return json.load(handle)["cocoyico_token"]
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        sys.exit(f"Token introuvable (variable COCOYICO_TOKEN ou secrets.json) : {exc}")
 
-bot.run(cocoyico_token)
+
+def main():
+    try:
+        imported = store.import_legacy_json(LEGACY_JSON)
+    except TagError as exc:
+        print(f"ATTENTION : {exc} — le fichier est laissé en place.", file=sys.stderr)
+        imported = 0
+    if imported:
+        print(f"{imported} tag(s) importé(s) depuis tags.json (communs à tous les serveurs).")
+    bot.run(load_token())
+
+
+if __name__ == "__main__":
+    main()

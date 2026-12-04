@@ -4,43 +4,62 @@ Cocoyico est un bot Discord personnalisé qui permet d'enregistrer et gérer des
 
 ## Fonctionnalités principales
 
-- Ajout, suppression, édition et renommage de notes/tags
-- Affichage du contenu d'une note/tag spécifique
-- Liste complète des notes/tags disponibles
-- Affichage de la liste des serveurs où le bot est présent
-- Commande personnalisée d'aide intégrée
+- Tags **propres à chaque serveur**, stockés en SQLite (`tags.sqlite3`)
+- Création, affichage, modification, renommage et suppression de tags
+- **Permissions** : un tag ne peut être modifié, renommé ou supprimé que par son
+  auteur ou par un modérateur (permission *Gérer les messages*)
+- Aucun tag ne peut notifier `@everyone`, un rôle ou un membre
+- Liste paginée, quel que soit le nombre de tags
 
-## Utilisation
+## Installation
 
-### Installation
-
-Installez les dépendances nécessaires :
+```bash
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+```
 
+## Configuration
 
-### Configuration
+Le token du bot est lu dans la variable d'environnement `COCOYICO_TOKEN`, ou à
+défaut dans `secrets.json` à la racine du projet :
 
-1. Créez un fichier `secrets.json` à la racine du projet avec le format suivant :
-```json 
+```json
 { "cocoyico_token": "Votre_Token_Ici" }
 ```
 
-Les notes sont stockées dans `tags.json` (créé automatiquement au premier lancement, et ignoré par git). Un modèle vierge est fourni dans `tags.json.example`.
+Dans le portail développeur Discord, seul l'intent privilégié
+**Message Content** est nécessaire.
 
-### Lancement
+**Migration** : au premier lancement, un ancien `tags.json` est importé
+automatiquement (renommé ensuite en `tags.json.imported`). Ces tags historiques
+restent visibles sur tous les serveurs ; un serveur peut les remplacer par sa
+propre version avec `;tagedit` (modérateurs).
 
+## Lancement
+
+```bash
 python cocoyico.py
+```
 
-## Commandes disponibles
+## Commandes
 
-- `;addtag [titre]`: Ajoute une nouvelle note/tag
-- `;removetag [titre]`: Supprime une note/tag existante
-- `;tagedit [titre]`: Modifie le contenu d'une note/tag existante
-- `;tagrename [ancien_titre] [nouveau_titre]`: Renomme une note/tag existante
-- `;tag [titre]`: Affiche le contenu d'une note/tag spécifique
-- `;taglist`: Affiche la liste complète des notes/tags
-- `;server_list`: Affiche la liste des serveurs où le bot est présent
-- `;help`: Affiche les commandes disponibles avec leurs descriptions
+| Commande | Effet |
+|---|---|
+| `;tag <titre>` | Affiche le contenu d'un tag |
+| `;taglist` | Liste les tags du serveur |
+| `;addtag <titre>` | Crée un tag (le bot demande ensuite le contenu) |
+| `;tagedit <titre>` | Modifie un tag (auteur ou modérateur) |
+| `;tagrename <ancien> <nouveau>` | Renomme un tag sans jamais en écraser un autre |
+| `;removetag <titre>` | Supprime un tag (auteur ou modérateur) |
+| `;help` | Affiche l'aide |
+| `;server_list` | Liste des serveurs (propriétaire du bot uniquement) |
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+flake8 cocoyico.py tags_store.py tests/ && pytest -q
+```
 
 ## État du projet
 

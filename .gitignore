@@ -1,5 +1,7 @@
 secrets.json
 tags.json
+tags.json.imported
+tags.sqlite3*
 venv/
 .venv/
 __pycache__/
