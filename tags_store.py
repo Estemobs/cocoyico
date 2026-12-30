@@ -1,9 +1,9 @@
-"""Stockage des tags (notes) en SQLite, par serveur Discord.
+"""Storage of tags (notes) in SQLite, per Discord server.
 
-Aucune dépendance à discord.py : toute la logique est testable sans bot.
-Les tags de l'ancien ``tags.json`` (globaux) sont importés au premier
-lancement avec ``guild_id = 0`` : ils restent lisibles depuis tous les
-serveurs, et un tag local du même nom les masque.
+No dependency on discord.py: all the logic can be tested without a bot.
+Tags from the old ``tags.json`` (global) are imported on first
+start with ``guild_id = 0``: they stay readable from every
+server, and a local tag with the same name shadows them.
 
 A moderator can hide an inherited tag on one server: a local row with
 ``hidden = 1`` (tombstone) shadows it there without touching other servers.
@@ -15,7 +15,7 @@ from typing import Optional
 
 LEGACY_GUILD = 0
 MAX_TITLE = 100
-MAX_CONTENT = 2000  # limite d'un message Discord
+MAX_CONTENT = 2000  # limit of a Discord message
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tags (
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS tags (
 
 
 class TagError(Exception):
-    """Erreur destinée à l'utilisateur (message en français)."""
+    """Error meant for the user."""
 
 
 class TagStore:
@@ -47,19 +47,19 @@ class TagStore:
             self.conn.execute("ALTER TABLE tags ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
         self.conn.commit()
 
-    # ── Import de l'ancien format ────────────────────────────────────────────
+    # ── Import from the old format ────────────────────────────────────────────
 
     def import_legacy_json(self, json_path: str) -> int:
-        """Importe tags.json une seule fois (le fichier est renommé ensuite)."""
+        """Import tags.json only once (the file is renamed afterwards)."""
         if not os.path.exists(json_path):
             return 0
         try:
             with open(json_path, encoding="utf-8") as handle:
                 data = json.load(handle)
         except (OSError, json.JSONDecodeError) as exc:
-            raise TagError(f"Import de {json_path} impossible : {exc}") from exc
+            raise TagError(f"Could not import {json_path}: {exc}") from exc
         if not isinstance(data, dict):
-            raise TagError(f"Import de {json_path} impossible : format inattendu.")
+            raise TagError(f"Could not import {json_path}: unexpected format.")
         count = 0
         with self.conn:
             for title, content in data.items():
@@ -75,10 +75,10 @@ class TagStore:
         os.replace(json_path, json_path + ".imported")
         return count
 
-    # ── Lecture ──────────────────────────────────────────────────────────────
+    # ── Reading ──────────────────────────────────────────────────────────────
 
     def get(self, guild_id: int, title: str) -> Optional[sqlite3.Row]:
-        """Tag local en priorité, sinon tag hérité (global)."""
+        """Local tag first, otherwise the inherited (global) one."""
         row = self.conn.execute(
             "SELECT * FROM tags WHERE guild_id IN (?, ?) AND title = ? "
             "ORDER BY guild_id = ? DESC LIMIT 1",
@@ -102,19 +102,19 @@ class TagStore:
             "SELECT * FROM tags WHERE guild_id = ? AND title = ?", (LEGACY_GUILD, title)
         ).fetchone()
 
-    # ── Écriture ─────────────────────────────────────────────────────────────
+    # ── Writing ─────────────────────────────────────────────────────────────
 
     @staticmethod
     def _check(title: str, content: Optional[str] = None):
         if not title or not title.strip():
-            raise TagError("Le titre ne peut pas être vide.")
+            raise TagError("The title cannot be empty.")
         if len(title) > MAX_TITLE:
-            raise TagError(f"Le titre dépasse {MAX_TITLE} caractères.")
+            raise TagError(f"The title is longer than {MAX_TITLE} characters.")
         if content is not None:
             if not content.strip():
-                raise TagError("Le contenu ne peut pas être vide.")
+                raise TagError("The content cannot be empty.")
             if len(content) > MAX_CONTENT:
-                raise TagError(f"Le contenu dépasse {MAX_CONTENT} caractères.")
+                raise TagError(f"The content is longer than {MAX_CONTENT} characters.")
 
     def _local(self, guild_id: int, title: str, include_hidden: bool = False):
         row = self.conn.execute(
@@ -132,7 +132,7 @@ class TagStore:
     def add(self, guild_id: int, title: str, content: str, author_id: int):
         self._check(title, content)
         if self._local(guild_id, title):
-            raise TagError(f"Le tag « {title} » existe déjà sur ce serveur.")
+            raise TagError(f"The tag “{title}” already exists on this server.")
         with self.conn:
             self._drop_tombstone(guild_id, title)
             self.conn.execute(
@@ -141,15 +141,15 @@ class TagStore:
             )
 
     def can_modify(self, guild_id: int, title: str, user_id: int, is_moderator: bool) -> bool:
-        """Un tag local est modifiable par son auteur ou un modérateur ;
-        un tag hérité (global) seulement par un modérateur."""
+        """A local tag can be edited by its author or a moderator;
+        an inherited (global) tag only by a moderator."""
         if is_moderator:
             return True
         row = self._local(guild_id, title)
         return row is not None and row["author_id"] == user_id
 
     def edit(self, guild_id: int, title: str, content: str, author_id: int):
-        """Modifie un tag local ; un tag hérité est copié sur ce serveur."""
+        """Edit a local tag; an inherited tag is copied to this server."""
         self._check(title, content)
         if self._local(guild_id, title):
             with self.conn:
@@ -160,7 +160,7 @@ class TagStore:
                 )
             return
         if self.get(guild_id, title) is None:
-            raise TagError(f"Aucun tag « {title} ».")
+            raise TagError(f"No tag “{title}”.")
         with self.conn:
             self.conn.execute(
                 "INSERT INTO tags (guild_id, title, content, author_id) VALUES (?, ?, ?, ?)",
@@ -182,7 +182,7 @@ class TagStore:
 
     def remove(self, guild_id: int, title: str):
         if self.get(guild_id, title) is None:
-            raise TagError(f"Aucun tag « {title} ».")
+            raise TagError(f"No tag “{title}”.")
         with self.conn:
             self._hide_or_delete(guild_id, title)
 
@@ -192,9 +192,9 @@ class TagStore:
         self._check(new)
         row = self.get(guild_id, old)
         if row is None:
-            raise TagError(f"Aucun tag « {old} ».")
+            raise TagError(f"No tag “{old}”.")
         if old.lower() != new.lower() and self.get(guild_id, new) is not None:
-            raise TagError(f"Le tag « {new} » existe déjà.")
+            raise TagError(f"The tag “{new}” already exists.")
         with self.conn:
             if old.lower() != new.lower():
                 self._drop_tombstone(guild_id, new)
@@ -208,7 +208,7 @@ class TagStore:
                 )
                 return
             if same_name:
-                raise TagError(f"« {old} » est un tag hérité : seule la casse change, rien à faire.")
+                raise TagError(f"“{old}” is an inherited tag: only the letter case changes, nothing to do.")
             self.conn.execute(
                 "INSERT INTO tags (guild_id, title, content, author_id) VALUES (?, ?, ?, ?)",
                 (guild_id, new.strip(), row["content"],
@@ -218,7 +218,7 @@ class TagStore:
 
 
 def paginate(lines: list, limit: int = 4000) -> list:
-    """Découpe une liste de lignes en pages d'au plus `limit` caractères."""
+    """Split a list of lines into pages of at most `limit` characters."""
     pages, current = [], ""
     for line in lines:
         candidate = f"{current}\n{line}" if current else line

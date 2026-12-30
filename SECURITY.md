@@ -1,10 +1,10 @@
-# Sécurité
+# Security
 
-Cocoyico ne stocke que des notes textuelles de serveurs Discord dans un fichier local `tags.json`. Les jetons ne doivent jamais être commités.
+Cocoyico only stores text notes from Discord servers in a local SQLite file, `tags.sqlite3`. Tokens must never be committed.
 
-## Signaler une vulnérabilité
+## Report a vulnerability
 
-- Ne publiez **pas** la vulnérabilité dans une issue publique.
-- Utilisez la [signalisation privée de vulnérabilité GitHub](https://github.com/Estemobs/cocoyico/security/advisories) (Security tab → Report a vulnerability).
+- Do **not** publish the vulnerability in a public issue.
+- Use [GitHub's private vulnerability reporting](https://github.com/Estemobs/cocoyico/security/advisories) (Security tab → Report a vulnerability).
 
-Vous recevrez un accusé de réception sous quelques jours. Merci de ne pas exploiter la faille et de donner un délai raisonnable avant toute divulgation.
+You will get a reply within a few days. Please do not exploit the flaw, and allow a reasonable delay before any disclosure.

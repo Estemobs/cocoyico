@@ -1,15 +1,15 @@
 # Cocoyico
 
-Cocoyico est un bot Discord personnalisé qui permet d'enregistrer et gérer des notes (appelées "tags" dans le bot).
+Cocoyico is a custom Discord bot that saves and manages notes (called "tags" in the bot).
 
-## Fonctionnalités principales
+## Main features
 
-- Tags **propres à chaque serveur**, stockés en SQLite (`tags.sqlite3`)
-- Création, affichage, modification, renommage et suppression de tags
-- **Permissions** : un tag ne peut être modifié, renommé ou supprimé que par son
-  auteur ou par un modérateur (permission *Gérer les messages*)
-- Aucun tag ne peut notifier `@everyone`, un rôle ou un membre
-- Liste paginée, quel que soit le nombre de tags
+- Tags **specific to each server**, stored in SQLite (`tags.sqlite3`)
+- Create, show, edit, rename and delete tags
+- **Permissions**: a tag can only be edited, renamed or deleted by its
+  author or by a moderator (*Manage Messages* permission)
+- No tag can ping `@everyone`, a role or a member
+- Paginated list, however many tags there are
 
 ## Installation
 
@@ -20,39 +20,39 @@ pip install -r requirements.txt
 
 ## Configuration
 
-Le token du bot est lu dans la variable d'environnement `COCOYICO_TOKEN`, ou à
-défaut dans `secrets.json` à la racine du projet :
+The bot token is read from the `COCOYICO_TOKEN` environment variable, or
+otherwise from `secrets.json` at the root of the project:
 
 ```json
-{ "cocoyico_token": "Votre_Token_Ici" }
+{ "cocoyico_token": "Your_Token_Here" }
 ```
 
-Dans le portail développeur Discord, seul l'intent privilégié
-**Message Content** est nécessaire.
+In the Discord developer portal, the only privileged intent needed is
+**Message Content**.
 
-**Migration** : au premier lancement, un ancien `tags.json` est importé
-automatiquement (renommé ensuite en `tags.json.imported`). Ces tags historiques
-restent visibles sur tous les serveurs ; un serveur peut les remplacer par sa
-propre version avec `;tagedit` (modérateurs).
+**Migration**: on first start, an old `tags.json` is imported
+automatically (then renamed to `tags.json.imported`). These legacy tags
+stay visible on every server; a server can replace them with its
+own version with `;tagedit` (moderators).
 
-## Lancement
+## Start
 
 ```bash
 python cocoyico.py
 ```
 
-## Commandes
+## Commands
 
-| Commande | Effet |
+| Command | Effect |
 |---|---|
-| `;tag <titre>` | Affiche le contenu d'un tag |
-| `;taglist` | Liste les tags du serveur |
-| `;addtag <titre>` | Crée un tag (le bot demande ensuite le contenu) |
-| `;tagedit <titre>` | Modifie un tag (auteur ou modérateur) |
-| `;tagrename <ancien> <nouveau>` | Renomme un tag sans jamais en écraser un autre |
-| `;removetag <titre>` | Supprime un tag (auteur ou modérateur) |
-| `;help` | Affiche l'aide |
-| `;server_list` | Liste des serveurs (propriétaire du bot uniquement) |
+| `;tag <title>` | Show the content of a tag |
+| `;taglist` | List the server's tags |
+| `;addtag <title>` | Create a tag (the bot then asks for the content) |
+| `;tagedit <title>` | Edit a tag (author or moderator) |
+| `;tagrename <old> <new>` | Rename a tag without ever overwriting another one |
+| `;removetag <title>` | Delete a tag (author or moderator) |
+| `;help` | Show the help |
+| `;server_list` | List of servers (bot owner only) |
 
 ## Tests
 
@@ -61,8 +61,8 @@ pip install -r requirements-dev.txt
 flake8 cocoyico.py tags_store.py tests/ && pytest -q
 ```
 
-## État du projet
+## Project status
 
-Version 1.0.1 — les fonctionnalités décrites ci-dessus sont livrées.
-Aucun ticket fonctionnel ouvert ; les mises à jour de dépendances sont automatisées par Renovate.
+Version 1.0.1: the features described above are available.
+Renovate automates the dependency updates.
 
