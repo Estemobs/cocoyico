@@ -11,7 +11,19 @@ Cocoyico is a custom Discord bot that saves and manages notes (called "tags" in 
 - No tag can ping `@everyone`, a role or a member
 - Paginated list, however many tags there are
 
-## Installation
+## Quick start (Linux, macOS)
+
+1. Create a bot in the [Discord developer portal](https://discord.com/developers/applications), enable the **Message Content** intent, and copy its token.
+2. Download `cocoyico-X.Y.Z.zip` from the latest release and unzip it.
+3. In the folder, run:
+
+   ```bash
+   ./start.sh
+   ```
+
+The script needs Python 3.11 or newer. It installs the dependencies, asks for the token the first time, then starts the bot. Run it again to restart the bot.
+
+## Manual installation
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -63,6 +75,6 @@ flake8 cocoyico.py tags_store.py tests/ && pytest -q
 
 ## Project status
 
-Version 1.0.1: the features described above are available.
+The features described above are available. See [CHANGELOG.md](CHANGELOG.md) for the versions.
 Renovate automates the dependency updates.
 
